@@ -3,6 +3,7 @@ Flask Application
 Main API endpoints for the recommendation system
 """
 from flask import Flask, request, jsonify
+from flask_cors import CORS
 from data_handler import DataHandler
 from recommender_service import RecommenderService
 import os
@@ -11,6 +12,9 @@ import os
 # Initialize Flask app
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
+
+# Enable CORS for all routes
+CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 # Initialize data and services
 data_handler = DataHandler(data_dir='./data')
@@ -210,6 +214,43 @@ def get_user_behavior(user_id):
         return jsonify({'error': str(e)}), 500
 
 
+# ============== INTERACTION ENDPOINTS ==============
+
+@app.route('/api/interactions', methods=['POST'])
+def track_interaction():
+    """
+    Track user interactions (views, cart adds, purchases) to feed the GA live
+    
+    Request Body:
+        {
+            "user_id": 1,
+            "product_id": 2,
+            "action_type": "view" | "add_to_cart" | "purchase" | "wish"
+        }
+    """
+    try:
+        data = request.get_json()
+        user_id = data.get('user_id')
+        product_id = data.get('product_id')
+        action_type = data.get('action_type')
+
+        if not all([user_id, product_id, action_type]):
+            return jsonify({'error': 'Missing required fields'}), 400
+
+        # Pass it to data_handler to log the interaction
+        success = data_handler.log_interaction(user_id, product_id, action_type)
+
+        if success:
+            return jsonify({'success': True, 'message': 'Interaction logged successfully'}), 200
+        else:
+            return jsonify({'success': False, 'message': 'Failed to log interaction'}), 400
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+
 # ============== SYSTEM ENDPOINTS ==============
 
 @app.route('/api/system/stats', methods=['GET'])
@@ -288,7 +329,7 @@ if __name__ == '__main__':
     
     # Get port from environment or use default
     import sys
-    port = 5000
+    port = 5001
     if '--port' in sys.argv:
         port_idx = sys.argv.index('--port') + 1
         if port_idx < len(sys.argv):
@@ -314,7 +355,7 @@ if __name__ == '__main__':
     print("=" * 60)
     
     try:
-        app.run(debug=True, host='0.0.0.0', port=port)
+        app.run(debug=True, host='0.0.0.0', port=5001)
     except OSError as e:
         print(f"\n❌ Error: Port {port} is already in use!")
         print(f"Try a different port: python app.py --port 5001")

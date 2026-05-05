@@ -151,3 +151,60 @@ class DataHandler:
         if self.products_data is None:
             return False
         return product_id in self.products_data['product_id'].values
+
+    def log_interaction(self, user_id: int, product_id: int, action_type: str) -> bool:
+        """
+        Log an interaction from the frontend and update scores.
+        
+        Args:
+            user_id: User ID
+            product_id: Product ID
+            action_type: 'view' | 'add_to_cart' | 'purchase' | 'wish'
+            
+        Returns:
+            bool indicating success
+        """
+        if self.behavior_data is None or self.behavior_scores is None:
+            return False
+            
+        if not self.validate_user_exists(user_id) or not self.validate_product_exists(product_id):
+            return False
+
+        # Weights: view=1, add_to_cart=2 (simulates clicked), purchase=5, wish=2 (simulates clicked)
+        points_map = {
+            'view': 1,
+            'add_to_cart': 2,
+            'wish': 2,
+            'purchase': 5
+        }
+        
+        added_score = points_map.get(action_type, 0)
+        
+        # Check if record exists
+        mask = (self.behavior_data['user_id'] == user_id) & (self.behavior_data['product_id'] == product_id)
+        
+        if mask.any():
+            idx = self.behavior_data[mask].index[0]
+            if action_type == 'view':
+                self.behavior_data.at[idx, 'viewed'] += 1
+            elif action_type in ['add_to_cart', 'wish']:
+                self.behavior_data.at[idx, 'clicked'] += 1
+            elif action_type == 'purchase':
+                self.behavior_data.at[idx, 'purchased'] += 1
+                
+        else:
+            # Add new row
+            new_row = {
+                'behavior_id': self.behavior_data['behavior_id'].max() + 1 if not self.behavior_data.empty else 1,
+                'user_id': user_id,
+                'product_id': product_id,
+                'viewed': 1 if action_type == 'view' else 0,
+                'clicked': 1 if action_type in ['add_to_cart', 'wish'] else 0,
+                'purchased': 1 if action_type == 'purchase' else 0,
+                'date_time': pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')
+            }
+            self.behavior_data = pd.concat([self.behavior_data, pd.DataFrame([new_row])], ignore_index=True)
+
+        # Re-prepare scores
+        self._prepare_behavior_scores()
+        return True
